@@ -14,6 +14,10 @@ public record RunTraceResponse(
         boolean selfCorrected,
         long totalLatencyMs,
         Double estimatedCost,
+        int inputTokens,
+        int outputTokens,
+        int totalTokens,
+        double llmCostUsd,
         Instant createdAt,
         List<AgentStepDto> steps
 ) {
@@ -37,7 +41,29 @@ public record RunTraceResponse(
             boolean selfCorrected,
             long totalLatencyMs,
             Double estimatedCost,
+            int inputTokens,
+            int outputTokens,
+            int totalTokens,
+            double llmCostUsd,
             Instant createdAt
+    ) {
+    }
+
+    public record UsageSummaryDto(
+            long totalRuns,
+            long completedRuns,
+            long failedRuns,
+            long selfCorrectedRuns,
+            long totalInputTokens,
+            long totalOutputTokens,
+            long totalTokens,
+            double totalLlmCostUsd,
+            double avgLatencyMs,
+            long last24hRuns,
+            long last24hTokens,
+            double last24hCostUsd,
+            double inputCostPer1MTokens,
+            double outputCostPer1MTokens
     ) {
     }
 }

@@ -110,6 +110,27 @@ body {
     color: var(--text-muted);
 }
 
+.pill-amber {
+    color: #fcd34d;
+    border-color: rgba(245, 158, 11, 0.35);
+    background: var(--amber-bg);
+}
+
+.pill-rose {
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.35);
+    background: var(--rose-bg);
+}
+
+.pill-btn {
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.pill-btn:hover {
+    filter: brightness(1.12);
+}
+
 .dot {
     width: 7px;
     height: 7px;
@@ -119,6 +140,11 @@ body {
 .dot-emerald {
     background: var(--emerald);
     box-shadow: 0 0 8px var(--emerald);
+}
+
+.dot-rose {
+    background: var(--rose);
+    box-shadow: 0 0 8px var(--rose);
 }
 
 .layout {
@@ -451,11 +477,11 @@ kbd {
 
 .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 12px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1180px) {
     .kpi-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -691,4 +717,16 @@ table.data-table tr:hover td {
 .modal-code {
     max-height: 68vh;
     overflow-y: auto;
+}
+
+.usage-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+@media (max-width: 720px) {
+    .usage-grid {
+        grid-template-columns: 1fr;
+    }
 }

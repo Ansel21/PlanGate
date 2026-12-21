@@ -143,5 +143,18 @@ class SelfCorrectionIntegrationTest {
                         "SYNTHESIZING",
                         "COMPLETED"
                 );
+
+        ResponseEntity<String> healthResponse = restTemplate.getForEntity("/api/v1/health", String.class);
+        assertThat(healthResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(healthResponse.getBody()).contains("\"status\":\"UP\"");
+
+        ResponseEntity<RunTraceResponse.UsageSummaryDto> usageResponse = restTemplate.getForEntity(
+                "/api/v1/metrics/usage",
+                RunTraceResponse.UsageSummaryDto.class
+        );
+        assertThat(usageResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(usageResponse.getBody()).isNotNull();
+        assertThat(usageResponse.getBody().totalRuns()).isEqualTo(1L);
+        assertThat(usageResponse.getBody().selfCorrectedRuns()).isEqualTo(1L);
     }
 }

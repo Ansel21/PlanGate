@@ -63,6 +63,9 @@ CREATE TABLE agent_audit.agent_runs (
     self_corrected BOOLEAN NOT NULL,
     total_latency_ms BIGINT NOT NULL,
     estimated_cost DOUBLE PRECISION,
+    input_tokens INT NOT NULL DEFAULT 0,
+    output_tokens INT NOT NULL DEFAULT 0,
+    llm_cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -21,6 +21,10 @@ public record QueryResponse(
             Double estimatedCost,
             Long estimatedRows,
             int returnedRows,
+            int inputTokens,
+            int outputTokens,
+            int totalTokens,
+            double llmCostUsd,
             String lastErrorType,
             String lastErrorMessage
     ) {

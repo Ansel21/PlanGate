@@ -10,6 +10,7 @@ import com.plangate.guardrail.SqlGuardrailService.GuardrailResult;
 import com.plangate.llm.SqlLlmClient;
 import com.plangate.llm.SqlLlmClient.ReportResponse;
 import com.plangate.llm.SqlLlmClient.SqlDraftResponse;
+import com.plangate.llm.SqlLlmClient.TokenUsage;
 import com.plangate.schema.SchemaService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +53,8 @@ public class AgentOrchestrator {
     private final JdbcTemplate targetJdbc;
     private final AuditRepository auditRepository;
     private final int configuredMaxRetries;
+    private final double inputCostPer1MTokens;
+    private final double outputCostPer1MTokens;
 
     public AgentOrchestrator(
             SchemaService schemaService,
@@ -60,7 +63,9 @@ public class AgentOrchestrator {
             ExplainCostGate explainCostGate,
             @Qualifier("targetJdbc") JdbcTemplate targetJdbc,
             AuditRepository auditRepository,
-            @Value("${plangate.guardrail.max-retries:3}") int configuredMaxRetries
+            @Value("${plangate.guardrail.max-retries:3}") int configuredMaxRetries,
+            @Value("${plangate.monitoring.input-cost-per-1m-tokens:0.075}") double inputCostPer1MTokens,
+            @Value("${plangate.monitoring.output-cost-per-1m-tokens:0.30}") double outputCostPer1MTokens
     ) {
         this.schemaService = schemaService;
         this.sqlLlmClient = sqlLlmClient;
@@ -69,9 +74,20 @@ public class AgentOrchestrator {
         this.targetJdbc = targetJdbc;
         this.auditRepository = auditRepository;
         this.configuredMaxRetries = Math.min(Math.max(configuredMaxRetries, 0), HARD_MAX_RETRIES);
+        this.inputCostPer1MTokens = Math.max(0.0, inputCostPer1MTokens);
+        this.outputCostPer1MTokens = Math.max(0.0, outputCostPer1MTokens);
     }
 
     public QueryResponse executeQuery(QueryRequest request) {
+        sqlLlmClient.resetRunUsage();
+        try {
+            return executeQueryInternal(request);
+        } finally {
+            sqlLlmClient.clearRunUsage();
+        }
+    }
+
+    private QueryResponse executeQueryInternal(QueryRequest request) {
         long runStartNanos = System.nanoTime();
         UUID runId = UUID.randomUUID();
         String question = request.question().trim();
@@ -225,7 +241,10 @@ public class AgentOrchestrator {
                 );
             }
 
+            TokenUsage usage = currentRunUsage();
+            double llmCostUsd = calculateCostUsd(usage);
             long totalLatencyMs = elapsedMs(runStartNanos);
+
             auditRepository.recordStep(
                     runId, attempt, AgentPhase.COMPLETED.name(), safeSql,
                     null, null, 0L
@@ -238,7 +257,10 @@ public class AgentOrchestrator {
                     attempt,
                     selfCorrected,
                     totalLatencyMs,
-                    lastCost
+                    lastCost,
+                    usage.inputTokens(),
+                    usage.outputTokens(),
+                    llmCostUsd
             );
 
             List<Map<String, Object>> preview = rows.subList(0, Math.min(rows.size(), DATA_PREVIEW_LIMIT));
@@ -256,6 +278,10 @@ public class AgentOrchestrator {
                             lastCost,
                             lastEstimatedRows,
                             rows.size(),
+                            usage.inputTokens(),
+                            usage.outputTokens(),
+                            usage.totalTokens(),
+                            llmCostUsd,
                             lastErrorType,
                             lastErrorMessage
                     ),
@@ -298,6 +324,8 @@ public class AgentOrchestrator {
             String errorType,
             String errorMessage
     ) {
+        TokenUsage usage = currentRunUsage();
+        double llmCostUsd = calculateCostUsd(usage);
         long totalLatencyMs = elapsedMs(runStartNanos);
         String summary = "Run failed [" + errorType + "]: " + errorMessage;
         auditRepository.recordStep(
@@ -312,7 +340,10 @@ public class AgentOrchestrator {
                 attemptCount,
                 false,
                 totalLatencyMs,
-                estimatedCost
+                estimatedCost,
+                usage.inputTokens(),
+                usage.outputTokens(),
+                llmCostUsd
         );
         return new QueryResponse(
                 runId,
@@ -328,11 +359,25 @@ public class AgentOrchestrator {
                         estimatedCost,
                         estimatedRows,
                         0,
+                        usage.inputTokens(),
+                        usage.outputTokens(),
+                        usage.totalTokens(),
+                        llmCostUsd,
                         errorType,
                         errorMessage
                 ),
                 List.of()
         );
+    }
+
+    private TokenUsage currentRunUsage() {
+        TokenUsage usage = sqlLlmClient.getRunUsage();
+        return usage != null ? usage : new TokenUsage(0, 0, 0);
+    }
+
+    private double calculateCostUsd(TokenUsage usage) {
+        return (usage.inputTokens() / 1_000_000.0) * inputCostPer1MTokens
+                + (usage.outputTokens() / 1_000_000.0) * outputCostPer1MTokens;
     }
 
     private int resolveMaxRetries(Integer requested) {

@@ -19,9 +19,9 @@
             </div>
         </div>
         <div class="topbar-pills">
-            <span class="pill pill-emerald"><span class="dot dot-emerald"></span>Read-Only Pool: agent_ro</span>
+            <span id="health-pill" class="pill pill-emerald"><span id="health-dot" class="dot dot-emerald"></span><span id="health-text">Checking Health...</span></span>
+            <button id="btn-usage" class="pill pill-amber pill-btn" type="button" title="View LLM token usage & estimated cost">Tokens: — | Est: $—</button>
             <span class="pill pill-sky">EXPLAIN Cost Gate &le; 50,000</span>
-            <span class="pill pill-muted">LIMIT &le; 100</span>
             <button id="btn-schema" class="btn-secondary" type="button">Schema Explorer</button>
         </div>
     </header>
@@ -125,6 +125,10 @@
                         <div class="kpi-label">Total Latency / Rows</div>
                         <div id="kpi-latency" class="kpi-value">—</div>
                     </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">LLM Tokens / Est. Cost</div>
+                        <div id="kpi-tokens" class="kpi-value">—</div>
+                    </div>
                 </section>
 
                 <section class="panel">
@@ -173,6 +177,17 @@
                 <button id="btn-close-schema" class="btn-icon" type="button">&times;</button>
             </div>
             <pre id="schema-content" class="code-block modal-code"></pre>
+        </div>
+    </div>
+
+    <div id="usage-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="usage-modal-title">
+        <div class="modal-backdrop" id="usage-backdrop"></div>
+        <div class="modal-card">
+            <div class="panel-header">
+                <h2 id="usage-modal-title">LLM Token Usage, Cost &amp; Uptime Telemetry</h2>
+                <button id="btn-close-usage" class="btn-icon" type="button">&times;</button>
+            </div>
+            <div id="usage-modal-body" class="usage-grid"></div>
         </div>
     </div>
 

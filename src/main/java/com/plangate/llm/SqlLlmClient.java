@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.ResponseEntity;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
 
@@ -25,10 +28,24 @@ public class SqlLlmClient {
 
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
+    private final ThreadLocal<int[]> runTokenAccumulator = ThreadLocal.withInitial(() -> new int[2]);
 
     public SqlLlmClient(ChatClient.Builder chatClientBuilder, ObjectMapper objectMapper) {
         this.chatClient = chatClientBuilder.build();
         this.objectMapper = objectMapper;
+    }
+
+    public void resetRunUsage() {
+        runTokenAccumulator.set(new int[2]);
+    }
+
+    public TokenUsage getRunUsage() {
+        int[] totals = runTokenAccumulator.get();
+        return new TokenUsage(totals[0], totals[1], totals[0] + totals[1]);
+    }
+
+    public void clearRunUsage() {
+        runTokenAccumulator.remove();
     }
 
     public SqlDraftResponse draftSql(String question, String schemaContext) {
@@ -53,11 +70,7 @@ public class SqlLlmClient {
                 %s
                 """.formatted(schemaContext, question);
 
-        return callWithTransientRetry(() -> chatClient.prompt()
-                .system(systemPrompt)
-                .user(userPrompt)
-                .call()
-                .entity(SqlDraftResponse.class));
+        return callStructuredEntity(systemPrompt, userPrompt, SqlDraftResponse.class);
     }
 
     public SqlDraftResponse repairSql(
@@ -92,11 +105,7 @@ public class SqlLlmClient {
                 Error Message: %s
                 """.formatted(schemaContext, question, failedSql, errorType, errorMessage);
 
-        return callWithTransientRetry(() -> chatClient.prompt()
-                .system(systemPrompt)
-                .user(userPrompt)
-                .call()
-                .entity(SqlDraftResponse.class));
+        return callStructuredEntity(systemPrompt, userPrompt, SqlDraftResponse.class);
     }
 
     public ReportResponse synthesizeReport(
@@ -136,11 +145,34 @@ public class SqlLlmClient {
                 %s
                 """.formatted(question, executedSql, boundedRows.size(), rowsJson);
 
-        return callWithTransientRetry(() -> chatClient.prompt()
-                .system(systemPrompt)
-                .user(userPrompt)
-                .call()
-                .entity(ReportResponse.class));
+        return callStructuredEntity(systemPrompt, userPrompt, ReportResponse.class);
+    }
+
+    private <T> T callStructuredEntity(String systemPrompt, String userPrompt, Class<T> entityType) {
+        return callWithTransientRetry(() -> {
+            ResponseEntity<ChatResponse, T> response = chatClient.prompt()
+                    .system(systemPrompt)
+                    .user(userPrompt)
+                    .call()
+                    .responseEntity(entityType);
+            recordUsage(response.response());
+            return response.entity();
+        });
+    }
+
+    private void recordUsage(ChatResponse response) {
+        if (response == null || response.getMetadata() == null) {
+            return;
+        }
+        Usage usage = response.getMetadata().getUsage();
+        if (usage == null) {
+            return;
+        }
+        int promptTokens = usage.getPromptTokens() != null ? usage.getPromptTokens() : 0;
+        int completionTokens = usage.getCompletionTokens() != null ? usage.getCompletionTokens() : 0;
+        int[] totals = runTokenAccumulator.get();
+        totals[0] += promptTokens;
+        totals[1] += completionTokens;
     }
 
     private <T> T callWithTransientRetry(Supplier<T> supplier) {
@@ -154,6 +186,9 @@ public class SqlLlmClient {
             }
         }
         throw lastEx;
+    }
+
+    public record TokenUsage(int inputTokens, int outputTokens, int totalTokens) {
     }
 
     public record SqlDraftResponse(String sql, String reasoning) {

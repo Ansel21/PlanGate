@@ -34,3 +34,6 @@ plangate:
     max-limit: 100
     max-query-cost: 50000.0
     max-retries: 3
+  monitoring:
+    input-cost-per-1m-tokens: ${LLM_INPUT_COST_PER_1M:0.075}
+    output-cost-per-1m-tokens: ${LLM_OUTPUT_COST_PER_1M:0.30}

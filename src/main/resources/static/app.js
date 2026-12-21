@@ -14,6 +14,14 @@ const kpiSelfCorrected = document.getElementById("kpi-self-corrected");
 const kpiAttempts = document.getElementById("kpi-attempts");
 const kpiCost = document.getElementById("kpi-cost");
 const kpiLatency = document.getElementById("kpi-latency");
+const kpiTokens = document.getElementById("kpi-tokens");
+
+const healthPill = document.getElementById("health-pill");
+const healthDot = document.getElementById("health-dot");
+const healthText = document.getElementById("health-text");
+const btnUsage = document.getElementById("btn-usage");
+const usageModal = document.getElementById("usage-modal");
+const usageModalBody = document.getElementById("usage-modal-body");
 
 const anomalyBadge = document.getElementById("anomaly-badge");
 const reportSummary = document.getElementById("report-summary");
@@ -49,6 +57,21 @@ function formatNumber(val) {
     return Number(val).toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
+function formatUsd(val) {
+    if (val === null || val === undefined) return "$0.0000";
+    return "$" + Number(val).toFixed(4);
+}
+
+function formatUptime(seconds) {
+    const s = Math.max(0, Number(seconds) || 0);
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m`;
+}
+
 async function runQuery(question, maxRetries) {
     setLoading(true);
     try {
@@ -63,7 +86,7 @@ async function runQuery(question, maxRetries) {
         }
         activeRunId = data.runId;
         renderQueryResponse(data);
-        await Promise.all([loadTrace(data.runId), loadRecentRuns()]);
+        await Promise.all([loadTrace(data.runId), loadRecentRuns(), loadUsageSummary()]);
     } catch (err) {
         alert("PlanGate request failed: " + err.message);
     } finally {
@@ -93,8 +116,11 @@ function renderQueryResponse(data) {
 
     if (data.metrics) {
         kpiLatency.textContent = `${data.metrics.totalLatencyMs} ms / ${data.metrics.returnedRows} rows`;
+        const tok = data.metrics.totalTokens ?? 0;
+        kpiTokens.textContent = `${formatNumber(tok)} tok / ${formatUsd(data.metrics.llmCostUsd)}`;
     } else {
         kpiLatency.textContent = "—";
+        kpiTokens.textContent = "—";
     }
 
     if (data.anomalyDetected) {
@@ -216,6 +242,7 @@ async function inspectRunFromHistory(runId) {
         kpiAttempts.textContent = `${trace.attemptCount} attempt(s)`;
         kpiCost.textContent = trace.estimatedCost !== null ? formatNumber(trace.estimatedCost) : "—";
         kpiLatency.textContent = `${trace.totalLatencyMs} ms`;
+        kpiTokens.textContent = `${formatNumber(trace.totalTokens ?? 0)} tok / ${formatUsd(trace.llmCostUsd)}`;
 
         anomalyBadge.textContent = isCompleted ? "Historical Trace" : "Blocked / Failed";
         anomalyBadge.className = "badge " + (isCompleted ? "badge-sky" : "badge-rose");
@@ -250,11 +277,12 @@ async function loadRecentRuns() {
             btn.dataset.runId = run.runId;
             const statusClass = run.status === "COMPLETED" ? "badge-emerald" : "badge-rose";
             const repairedTag = run.selfCorrected ? `<span class="badge badge-amber">Self-Corrected</span>` : "";
+            const tokInfo = run.totalTokens ? ` &bull; ${formatNumber(run.totalTokens)} tok` : "";
             btn.innerHTML = `
                 <div class="history-item-top">
                     <span class="badge ${statusClass}">${escapeHtml(run.status)}</span>
                     ${repairedTag}
-                    <span class="mono-muted">${run.attemptCount}x &bull; ${run.totalLatencyMs}ms</span>
+                    <span class="mono-muted">${run.attemptCount}x &bull; ${run.totalLatencyMs}ms${tokInfo}</span>
                 </div>
                 <div class="history-question">${escapeHtml(run.question)}</div>
             `;
@@ -326,4 +354,72 @@ document.getElementById("schema-backdrop").addEventListener("click", () => {
     schemaModal.classList.add("hidden");
 });
 
+async function loadHealth() {
+    try {
+        const res = await fetch("/api/v1/health");
+        const data = await res.json();
+        const isUp = res.ok && data.status === "UP";
+        healthPill.className = "pill " + (isUp ? "pill-emerald" : "pill-rose");
+        healthDot.className = "dot " + (isUp ? "dot-emerald" : "dot-rose");
+        healthText.textContent = isUp
+            ? `Service UP (${formatUptime(data.uptimeSeconds)})`
+            : `Degraded (RO:${data.targetDb} RW:${data.auditDb})`;
+    } catch {
+        healthPill.className = "pill pill-rose";
+        healthDot.className = "dot dot-rose";
+        healthText.textContent = "Service DOWN";
+    }
+}
+
+async function loadUsageSummary() {
+    try {
+        const res = await fetch("/api/v1/metrics/usage");
+        if (!res.ok) return null;
+        const u = await res.json();
+        btnUsage.textContent = `Tokens: ${formatNumber(u.totalTokens)} | Est: ${formatUsd(u.totalLlmCostUsd)}`;
+        return u;
+    } catch {
+        return null;
+    }
+}
+
+btnUsage.addEventListener("click", async () => {
+    usageModal.classList.remove("hidden");
+    usageModalBody.innerHTML = `<div class="empty-muted">Loading telemetry...</div>`;
+    const u = await loadUsageSummary();
+    if (!u) {
+        usageModalBody.innerHTML = `<div class="empty-muted">Unable to fetch usage summary.</div>`;
+        return;
+    }
+    const cards = [
+        ["Total Runs", `${formatNumber(u.totalRuns)} (${u.completedRuns} ok / ${u.failedRuns} fail)`],
+        ["Last 24h Runs", formatNumber(u.last24hRuns)],
+        ["Self-Corrected Runs", formatNumber(u.selfCorrectedRuns)],
+        ["Total Input Tokens", formatNumber(u.totalInputTokens)],
+        ["Total Output Tokens", formatNumber(u.totalOutputTokens)],
+        ["Total Tokens (24h)", `${formatNumber(u.totalTokens)} (${formatNumber(u.last24hTokens)} 24h)`],
+        ["Est. Total Cost", formatUsd(u.totalLlmCostUsd)],
+        ["Est. 24h Cost", formatUsd(u.last24hCostUsd)],
+        ["Avg Latency", `${Math.round(u.avgLatencyMs || 0)} ms`]
+    ];
+    usageModalBody.innerHTML = cards
+        .map(([label, val]) => `
+            <div class="kpi-card">
+                <div class="kpi-label">${escapeHtml(label)}</div>
+                <div class="kpi-value">${escapeHtml(val)}</div>
+            </div>
+        `)
+        .join("");
+});
+
+document.getElementById("btn-close-usage").addEventListener("click", () => {
+    usageModal.classList.add("hidden");
+});
+document.getElementById("usage-backdrop").addEventListener("click", () => {
+    usageModal.classList.add("hidden");
+});
+
+loadHealth();
+loadUsageSummary();
 loadRecentRuns();
+setInterval(loadHealth, 30000);
