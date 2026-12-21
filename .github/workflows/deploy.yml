@@ -1,0 +1,128 @@
+name: Deploy PlanGate
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run unit and integration tests
+        run: mvn -B test
+
+      - name: Package application JAR
+        run: mvn -B package -DskipTests
+
+      - name: Upload JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: plangate-jar
+          path: target/plangate-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy to Oracle VM
+    needs: build-and-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download JAR artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: plangate-jar
+          path: target
+
+      - name: Set up SSH key
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$OCI_HOST" ] || [ -z "$OCI_USER" ] || [ -z "$OCI_SSH_KEY" ]; then
+            echo "Missing required secrets: OCI_HOST, OCI_USER, or OCI_SSH_KEY." >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$OCI_SSH_KEY" | tr -d '\r' > ~/.ssh/oci_deploy_key
+          chmod 600 ~/.ssh/oci_deploy_key
+
+      - name: Copy deployment files to VM
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+        run: |
+          set -euo pipefail
+          test -f target/plangate-1.0.0.jar
+          SSH_OPTS=(-i ~/.ssh/oci_deploy_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
+
+          ssh "${SSH_OPTS[@]}" "${OCI_USER}@${OCI_HOST}" "mkdir -p ~/plangate/docker ~/plangate/target"
+
+          scp "${SSH_OPTS[@]}" \
+            Dockerfile.prebuilt \
+            docker-compose.prod.yml \
+            Caddyfile \
+            .dockerignore \
+            "${OCI_USER}@${OCI_HOST}:~/plangate/"
+
+          scp "${SSH_OPTS[@]}" \
+            docker/init.sql \
+            "${OCI_USER}@${OCI_HOST}:~/plangate/docker/"
+
+          scp "${SSH_OPTS[@]}" \
+            target/plangate-1.0.0.jar \
+            "${OCI_USER}@${OCI_HOST}:~/plangate/target/"
+
+      - name: Deploy and verify healthcheck
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-i ~/.ssh/oci_deploy_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
+
+          ssh "${SSH_OPTS[@]}" "${OCI_USER}@${OCI_HOST}" bash -s <<'EOF'
+          set -euo pipefail
+          cd ~/plangate
+          sudo docker compose -f docker-compose.prod.yml up -d --build
+
+          for i in $(seq 1 24); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health | grep -q '"UP"'; then
+              echo "PlanGate healthcheck passed on attempt ${i}/24."
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "PlanGate healthcheck failed after 24 attempts." >&2
+          sudo docker compose -f docker-compose.prod.yml logs --tail=80 plangate || true
+          exit 1
+          EOF
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/oci_deploy_key ~/.ssh/known_hosts

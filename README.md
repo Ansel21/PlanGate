@@ -75,3 +75,27 @@ Ensure PostgreSQL (`docker compose up -d`) and your LLM env vars are active, the
 ```bash
 mvn test -Dgroups=eval
 ```
+
+## 6. Automated CI/CD Deployment (GitHub Actions -> Oracle VM)
+
+PlanGate deploys automatically via [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) to an Oracle Linux 9 VM running Docker Compose (`docker-compose.prod.yml`, `Dockerfile.prebuilt`, `Caddyfile`) with Caddy HTTPS.
+
+### Deployment Triggers
+- **Automatic:** Pushing or merging any branch to `main` (e.g., `git push origin HEAD:main` or merging a pull request into `main`).
+- **Manual:** Running the workflow manually from GitHub **Actions** (`workflow_dispatch`).
+
+### Why Builds Run on GitHub Actions
+The target Oracle Linux 9 VM has only **503 MB RAM**, which is insufficient to run Maven builds and tests alongside PostgreSQL, Spring Boot, and Caddy. Instead, the `ubuntu-latest` (Java 21) GitHub Actions runner executes `mvn -B test`, packages `target/plangate-1.0.0.jar`, and transfers only the prebuilt JAR and deployment config files (`Dockerfile.prebuilt`, `docker-compose.prod.yml`, `Caddyfile`, `.dockerignore`, `docker/init.sql`) over SSH to `~/plangate/`.
+
+### Required GitHub Repository Secrets
+Configure these under **Settings -> Secrets and variables -> Actions**:
+
+| Secret | Value |
+| --- | --- |
+| `OCI_HOST` | Public IP address or hostname of the Oracle VM |
+| `OCI_USER` | SSH username on the Oracle VM (`opc`) |
+| `OCI_SSH_KEY` | Full contents of the SSH private key for `OCI_USER` |
+
+### Server State & Health Verification
+- **Preserved `.env`:** The VM's existing `~/plangate/.env` file (containing `LLM_API_KEY`, `POSTGRES_PASSWORD`, etc.) is left untouched across deployments.
+- **Health Check Gate:** After running `sudo docker compose -f docker-compose.prod.yml up -d --build`, the workflow polls `http://127.0.0.1:8080/api/v1/health` until it returns HTTP 200 with `"UP"` before succeeding.
