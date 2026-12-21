@@ -87,8 +87,8 @@ PlanGate deploys automatically via [`.github/workflows/deploy.yml`](.github/work
 ### Why Builds Run on GitHub Actions
 The target Oracle Linux 9 VM has only **503 MB RAM**, which is insufficient to run Maven builds and tests alongside PostgreSQL, Spring Boot, and Caddy. Instead, the `ubuntu-latest` (Java 21) GitHub Actions runner executes `mvn -B test`, packages `target/plangate-1.0.0.jar`, and transfers only the prebuilt JAR and deployment config files (`Dockerfile.prebuilt`, `docker-compose.prod.yml`, `Caddyfile`, `.dockerignore`, `docker/init.sql`) over SSH to `~/plangate/`.
 
-### Required GitHub Repository Secrets
-Configure these under **Settings -> Secrets and variables -> Actions**:
+### Required GitHub Environment Secrets (`SSH Secrets`)
+The `deploy` job uses the **`SSH Secrets`** GitHub Environment. Configure these environment secrets under **Settings -> Environments -> SSH Secrets** (or **Settings -> Secrets and variables -> Actions -> Environment secrets** under `SSH Secrets`):
 
 | Secret | Value |
 | --- | --- |
