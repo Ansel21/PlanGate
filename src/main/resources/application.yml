@@ -14,6 +14,37 @@ spring:
           model: ${LLM_MODEL:gemini-3.5-flash-lite}
           temperature: 0.1
           reasoning-effort: ${LLM_REASONING_EFFORT:minimal}
+    chat:
+      client:
+        observations:
+          log-prompt: false
+      observations:
+        log-prompt: false
+        log-completion: false
+        include-error-logging: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  metrics:
+    tags:
+      application: plangate
+  tracing:
+    enabled: ${OTEL_ENABLED:false}
+    sampling:
+      probability: ${OTEL_TRACING_SAMPLING:1.0}
+  otlp:
+    tracing:
+      export:
+        enabled: ${OTEL_ENABLED:false}
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+      # Headers are populated from OTEL_EXPORTER_OTLP_HEADERS via OtelConfig
+    metrics:
+      export:
+        enabled: ${OTEL_ENABLED:false}
+        url: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:http://localhost:4318/v1/metrics}
 
 plangate:
   datasource:

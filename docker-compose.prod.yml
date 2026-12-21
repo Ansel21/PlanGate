@@ -34,7 +34,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 60s
+      start_period: 150s
     environment:
       JAVA_OPTS: ${JAVA_OPTS:--Xms128m -Xmx256m}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
@@ -47,6 +47,11 @@ services:
       AUDIT_DB_URL: jdbc:postgresql://postgres:5432/ops_db
       AUDIT_DB_USER: postgres
       AUDIT_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-http://localhost:4318/v1/traces}
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-http://localhost:4318/v1/metrics}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      OTEL_TRACING_SAMPLING: ${OTEL_TRACING_SAMPLING:-1.0}
 
   caddy:
     image: caddy:2-alpine

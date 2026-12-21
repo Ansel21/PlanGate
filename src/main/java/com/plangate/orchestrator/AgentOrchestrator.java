@@ -12,8 +12,12 @@ import com.plangate.llm.SqlLlmClient.ReportResponse;
 import com.plangate.llm.SqlLlmClient.SqlDraftResponse;
 import com.plangate.llm.SqlLlmClient.TokenUsage;
 import com.plangate.schema.SchemaService;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
@@ -55,6 +59,7 @@ public class AgentOrchestrator {
     private final int configuredMaxRetries;
     private final double inputCostPer1MTokens;
     private final double outputCostPer1MTokens;
+    private final ObservationRegistry observationRegistry;
 
     public AgentOrchestrator(
             SchemaService schemaService,
@@ -67,6 +72,23 @@ public class AgentOrchestrator {
             @Value("${plangate.monitoring.input-cost-per-1m-tokens:0.075}") double inputCostPer1MTokens,
             @Value("${plangate.monitoring.output-cost-per-1m-tokens:0.30}") double outputCostPer1MTokens
     ) {
+        this(schemaService, sqlLlmClient, guardrailService, explainCostGate, targetJdbc,
+                auditRepository, configuredMaxRetries, inputCostPer1MTokens, outputCostPer1MTokens, null);
+    }
+
+    @Autowired
+    public AgentOrchestrator(
+            SchemaService schemaService,
+            SqlLlmClient sqlLlmClient,
+            SqlGuardrailService guardrailService,
+            ExplainCostGate explainCostGate,
+            @Qualifier("targetJdbc") JdbcTemplate targetJdbc,
+            AuditRepository auditRepository,
+            @Value("${plangate.guardrail.max-retries:3}") int configuredMaxRetries,
+            @Value("${plangate.monitoring.input-cost-per-1m-tokens:0.075}") double inputCostPer1MTokens,
+            @Value("${plangate.monitoring.output-cost-per-1m-tokens:0.30}") double outputCostPer1MTokens,
+            ObjectProvider<ObservationRegistry> observationRegistryProvider
+    ) {
         this.schemaService = schemaService;
         this.sqlLlmClient = sqlLlmClient;
         this.guardrailService = guardrailService;
@@ -76,13 +98,37 @@ public class AgentOrchestrator {
         this.configuredMaxRetries = Math.min(Math.max(configuredMaxRetries, 0), HARD_MAX_RETRIES);
         this.inputCostPer1MTokens = Math.max(0.0, inputCostPer1MTokens);
         this.outputCostPer1MTokens = Math.max(0.0, outputCostPer1MTokens);
+        ObservationRegistry resolvedRegistry = observationRegistryProvider != null
+                ? observationRegistryProvider.getIfAvailable()
+                : null;
+        this.observationRegistry = resolvedRegistry != null ? resolvedRegistry : ObservationRegistry.NOOP;
     }
 
     public QueryResponse executeQuery(QueryRequest request) {
         sqlLlmClient.resetRunUsage();
-        try {
-            return executeQueryInternal(request);
+        Observation observation = Observation.createNotStarted("plangate.query", observationRegistry)
+                .lowCardinalityKeyValue("status", "UNKNOWN")
+                .lowCardinalityKeyValue("self_corrected", "false")
+                .lowCardinalityKeyValue("attempt_count", "0")
+                .start();
+        try (Observation.Scope ignored = observation.openScope()) {
+            QueryResponse response = executeQueryInternal(request);
+            observation.lowCardinalityKeyValue("status", response.status());
+            observation.lowCardinalityKeyValue("self_corrected", String.valueOf(response.metrics().selfCorrected()));
+            observation.lowCardinalityKeyValue("attempt_count", String.valueOf(response.metrics().attemptCount()));
+            observation.highCardinalityKeyValue("run_id", response.runId().toString());
+            if (AgentPhase.FAILED.name().equals(response.status()) && response.metrics().lastErrorType() != null) {
+                observation.lowCardinalityKeyValue("error_type", response.metrics().lastErrorType());
+                observation.error(new IllegalStateException(response.metrics().lastErrorType()));
+            }
+            return response;
+        } catch (RuntimeException | Error ex) {
+            observation.lowCardinalityKeyValue("status", AgentPhase.FAILED.name());
+            observation.lowCardinalityKeyValue("error_type", ex.getClass().getSimpleName());
+            observation.error(ex);
+            throw ex;
         } finally {
+            observation.stop();
             sqlLlmClient.clearRunUsage();
         }
     }

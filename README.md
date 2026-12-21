@@ -99,3 +99,34 @@ The `deploy` job uses the **`SSH Secrets`** GitHub Environment. Configure these 
 ### Server State & Health Verification
 - **Preserved `.env`:** The VM's existing `~/plangate/.env` file (containing `LLM_API_KEY`, `POSTGRES_PASSWORD`, etc.) is left untouched across deployments.
 - **Health Check Gate:** After running `sudo docker compose -f docker-compose.prod.yml up -d --build`, the workflow polls `http://127.0.0.1:8080/api/v1/health` until it returns HTTP 200 with `"UP"` before succeeding.
+
+## 7. OpenTelemetry Observability (OTLP / Grafana Cloud)
+
+PlanGate exports OpenTelemetry traces and metrics via OTLP/HTTP using Micrometer Tracing and `micrometer-registry-otlp`. Export is **disabled by default** (`OTEL_ENABLED=false`) so offline tests and unconfigured servers never emit `localhost:4318` connection errors.
+
+### Enable OTLP Export in `~/plangate/.env`
+Add or update these variables in `~/plangate/.env` on the Oracle VM (see [`.env.example`](.env.example)), then restart with `sudo docker compose -f docker-compose.prod.yml up -d`:
+
+```dotenv
+OTEL_ENABLED=true
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://otlp-gateway-prod-us-east-0.grafana.net/otlp/v1/traces
+OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=https://otlp-gateway-prod-us-east-0.grafana.net/otlp/v1/metrics
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20<base64(instanceId:apiToken)>
+OTEL_TRACING_SAMPLING=1.0
+```
+
+| Environment Variable | Default | Purpose |
+| --- | --- | --- |
+| `OTEL_ENABLED` | `false` | Enables `management.tracing.enabled` and OTLP trace/metric export |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://localhost:4318/v1/traces` | OTLP/HTTP endpoint for traces (maps to `management.otlp.tracing.endpoint`) |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | `http://localhost:4318/v1/metrics` | OTLP/HTTP endpoint for metrics (maps to `management.otlp.metrics.export.url`) |
+| `OTEL_EXPORTER_OTLP_HEADERS` | *(empty)* | Comma-separated `key=value` OTLP auth headers (e.g., Grafana Cloud `Authorization=Basic%20...`) |
+| `OTEL_TRACING_SAMPLING` | `1.0` | Trace sampling probability (`0.0` to `1.0`) |
+
+For a local OTLP collector instead of Grafana Cloud Free, keep `OTEL_ENABLED=true` and point the trace/metric endpoints to your collector's `/v1/traces` and `/v1/metrics` URLs with `OTEL_EXPORTER_OTLP_HEADERS` empty.
+
+### Exported Traces & Metrics
+- **Actuator Metrics (`/actuator/metrics`, `/actuator/health`, `/actuator/info`):** Exposed locally on port `8080` (`management.metrics.tags.application=plangate`).
+- **`plangate.query` Observation (`AgentOrchestrator`):** Captures end-to-end query spans and timers with low-cardinality tags (`status`, `self_corrected`, `attempt_count`, and `error_type` on failure) plus `run_id`.
+- **Spring AI `gen_ai.*` Observations:** Tracks LLM latency and token/client spans (`log-prompt`, `log-completion`, and `include-error-logging` remain `false` for privacy and low memory usage).
+- **JVM & HikariCP Metrics:** Standard JVM memory/GC/thread metrics and dual-pool (`targetJdbc` / `auditJdbc`) HikariCP connection metrics.

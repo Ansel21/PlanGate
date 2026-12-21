@@ -156,5 +156,21 @@ class SelfCorrectionIntegrationTest {
         assertThat(usageResponse.getBody()).isNotNull();
         assertThat(usageResponse.getBody().totalRuns()).isEqualTo(1L);
         assertThat(usageResponse.getBody().selfCorrectedRuns()).isEqualTo(1L);
+
+        ResponseEntity<String> actuatorHealthResponse = restTemplate.getForEntity("/actuator/health", String.class);
+        assertThat(actuatorHealthResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(actuatorHealthResponse.getBody()).contains("\"status\":\"UP\"");
+
+        ResponseEntity<String> actuatorMetricsResponse = restTemplate.getForEntity("/actuator/metrics", String.class);
+        assertThat(actuatorMetricsResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(actuatorMetricsResponse.getBody()).contains("\"plangate.query\"");
+
+        ResponseEntity<String> queryMetricResponse = restTemplate.getForEntity(
+                "/actuator/metrics/plangate.query",
+                String.class
+        );
+        assertThat(queryMetricResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(queryMetricResponse.getBody()).contains("\"name\":\"plangate.query\"");
+        assertThat(queryMetricResponse.getBody()).contains("COMPLETED");
     }
 }
