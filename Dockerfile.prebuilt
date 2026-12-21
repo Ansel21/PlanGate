@@ -1,0 +1,12 @@
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+
+RUN addgroup -S plangate && adduser -S plangate -G plangate
+COPY target/plangate-1.0.0.jar app.jar
+RUN chown plangate:plangate app.jar
+
+USER plangate
+EXPOSE 8080
+
+ENV JAVA_OPTS="-Xms128m -Xmx256m"
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]

@@ -1,0 +1,3 @@
+plangate.anselcodes.xyz {
+    reverse_proxy plangate:8080
+}

@@ -1,0 +1,9 @@
+target/classes/
+target/test-classes/
+target/maven-archiver/
+target/maven-status/
+target/surefire-reports/
+target/*.original
+.git/
+.env
+*.log

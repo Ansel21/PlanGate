@@ -1,0 +1,63 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: plangate-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ops_db
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ops_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  plangate:
+    build:
+      context: .
+      dockerfile: Dockerfile.prebuilt
+    container_name: plangate-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      JAVA_OPTS: ${JAVA_OPTS:--Xms128m -Xmx256m}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3.5-flash-lite}
+      LLM_COMPLETIONS_PATH: ${LLM_COMPLETIONS_PATH:-/chat/completions}
+      TARGET_DB_URL: jdbc:postgresql://postgres:5432/ops_db
+      TARGET_DB_USER: agent_ro
+      TARGET_DB_PASSWORD: readonly_pass
+      AUDIT_DB_URL: jdbc:postgresql://postgres:5432/ops_db
+      AUDIT_DB_USER: postgres
+      AUDIT_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: plangate-caddy
+    restart: unless-stopped
+    depends_on:
+      - plangate
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

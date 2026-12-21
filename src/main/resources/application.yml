@@ -1,0 +1,36 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: plangate
+  ai:
+    openai:
+      base-url: ${LLM_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
+      api-key: ${LLM_API_KEY:changeme}
+      chat:
+        completions-path: ${LLM_COMPLETIONS_PATH:/chat/completions}
+        options:
+          model: ${LLM_MODEL:gemini-3.5-flash-lite}
+          temperature: 0.1
+          reasoning-effort: ${LLM_REASONING_EFFORT:minimal}
+
+plangate:
+  datasource:
+    target:
+      jdbc-url: ${TARGET_DB_URL:jdbc:postgresql://localhost:5432/ops_db}
+      username: ${TARGET_DB_USER:agent_ro}
+      password: ${TARGET_DB_PASSWORD:readonly_pass}
+      driver-class-name: org.postgresql.Driver
+      maximum-pool-size: 5
+      read-only: true
+    audit:
+      jdbc-url: ${AUDIT_DB_URL:jdbc:postgresql://localhost:5432/ops_db}
+      username: ${AUDIT_DB_USER:postgres}
+      password: ${AUDIT_DB_PASSWORD:postgres}
+      driver-class-name: org.postgresql.Driver
+      maximum-pool-size: 5
+  guardrail:
+    max-limit: 100
+    max-query-cost: 50000.0
+    max-retries: 3
